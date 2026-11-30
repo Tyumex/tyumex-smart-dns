@@ -1,6 +1,7 @@
 """Exercise the published APK on an Android emulator. A local DNS fixture
 lets us verify the full packet path without relying on public resolvers."""
-import os, socket, struct, subprocess, threading, time, xml.etree.ElementTree as ET, re
+import json, socket, struct, subprocess, threading, time, xml.etree.ElementTree as ET, re
+from pathlib import Path
 def adb(*args,check=True):
     return subprocess.run(["adb",*args],text=True,capture_output=True,check=check).stdout.strip()
 def shell(*args,check=True): return adb("shell",*args,check=check)
@@ -38,12 +39,14 @@ def tcp():
 for fn in (udp,tcp):threading.Thread(target=fn,daemon=True).start()
 adb("root");adb("wait-for-device");adb("install","-r","Tyumex-Smart-DNS.apk")
 pkg="app.tyumex.smartdns"
+catalog = Path(__file__).resolve().parents[1] / "app/src/main/assets/servers.json"
+provider = next(p for p in json.loads(catalog.read_text(encoding="utf-8"))["providers"] if p["id"] == "geohide")
 shell("settings","put","global","private_dns_mode","off")
 for proto in ("udp","tcp"):
-    shell("iptables","-t","nat","-A","OUTPUT","-d","217.144.190.216","-p",proto,"--dport","53","-j","DNAT","--to-destination","10.0.2.2:15353")
+    shell("iptables","-t","nat","-A","OUTPUT","-d",provider["servers"][0],"-p",proto,"--dport","53","-j","DNAT","--to-destination","10.0.2.2:15353")
 adb("unroot");adb("wait-for-device")
 shell("am","start","-W","-n",pkg+"/.Main")
-tap("Провайдер");tap("MagicDNS");tap("Включить DNS");tap("OK")
+tap("Провайдер");tap(provider["name"]);tap("Включить DNS");tap("OK")
 tap_check=False
 for attempt in range(25):
     result=shell("ping","-c","1","-W","1",f"dns-check-{attempt}.example.com",check=False)
